@@ -37,6 +37,7 @@ __all__ = [
     "undo", "redo", "metadata", "graph", "plugins", "instances", "attach", "detach",
     "select", "view", "view_state", "Backdrop", "backdrops", "backdrop", "create_backdrop",
     "set_positions", "layout", "gpu_info", "gpu_check", "survey_media", "collect_media",
+    "groups", "group_nodes", "ungroup",
 ]
 
 
@@ -430,6 +431,23 @@ def create_backdrop(*nodes: "Node | str", title: str | None = None, color: "str 
     around = [_name(n) for n in nodes] or None
     return Backdrop(_call("create_backdrop", around=around, title=title, color=color, font_size=font_size,
                           pos=pos, size=size, id=id)["backdrop"])
+
+
+def groups() -> list[dict]:
+    """Every group node: id, title, pos, parent, the nodes and backdrops
+    directly in it, inputs (name, source, targets) and outputs (name, node)."""
+    return _call("list_groups")["groups"]
+
+
+def group_nodes(*nodes: "Node | str", title: str | None = None) -> str:
+    """Put ``nodes`` (nodes, backdrop or group ids, all on one level) into a
+    new group node in their place; its id. Renders don't change."""
+    return _call("group_nodes", nodes=[_name(n) for n in nodes], title=title)["group"]
+
+
+def ungroup(group: str) -> list[str]:
+    """Take group ``group`` apart; the ids it held."""
+    return _call("ungroup", group=group)["ids"]
 
 
 def node(name: str) -> Node | None:

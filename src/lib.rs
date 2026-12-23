@@ -36,6 +36,7 @@ pub mod gltf;
 pub mod gpu;
 pub mod graph;
 pub mod graph_merge;
+pub mod groups;
 pub mod image;
 pub mod key_color;
 pub mod light2d;

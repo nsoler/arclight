@@ -42,6 +42,8 @@ pub struct Merged {
     pub nodes: Vec<String>,
     /// The new backdrops' ids.
     pub backdrops: Vec<String>,
+    /// The new groups' ids.
+    pub groups: Vec<String>,
     /// Source ids that clashed, and what they became.
     pub renamed: BTreeMap<String, String>,
 }
@@ -70,26 +72,38 @@ pub fn read(path: &Path) -> Result<Graph> {
 /// Merge `source`'s nodes and backdrops (those `how.only` names, or all)
 /// into `target`, placed as `how.place` says.
 pub fn merge(target: &mut Graph, source: &Graph, how: &Merge) -> Merged {
-    let take = |id: &str| how.only.as_ref().is_none_or(|ids| ids.iter().any(|i| i == id));
+    // A group taken brings what's inside it.
+    let only = how.only.as_ref().map(|ids| {
+        let (n, b, g) = crate::groups::expand(source, ids);
+        n.into_iter().chain(b).chain(g).collect::<Vec<_>>()
+    });
+    let take = |id: &str| only.as_ref().is_none_or(|ids| ids.iter().any(|i| i == id));
     let nodes: Vec<&NodeSpec> = source.nodes.iter().filter(|n| take(&n.id)).collect();
     let backdrops: Vec<&Backdrop> = source.backdrops.iter().filter(|b| take(&b.id)).collect();
     let taken: HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+    let group_ids: Vec<String> = source.groups.iter().filter(|g| take(&g.id)).map(|g| g.id.clone()).collect();
+    // What's inside a taken group keeps its own (inner) coordinates.
+    let top = |id: &str| crate::groups::top_in(source, &group_ids, id);
 
     // New ids for those that clash: never one in the target, in the taken
     // set, or given already (so renames can't chain).
-    let mut used: HashSet<String> = target.nodes.iter().map(|n| n.id.clone()).chain(taken.iter().map(|s| s.to_string())).collect();
+    let mut used: HashSet<String> = target.nodes.iter().map(|n| n.id.clone()).chain(target.groups.iter().map(|g| g.id.clone())).chain(taken.iter().map(|s| s.to_string())).collect();
     let mut renamed = BTreeMap::new();
     for n in &nodes {
-        if target.node(&n.id).is_some() {
+        if target.node(&n.id).is_some() || crate::groups::is_group(target, &n.id) {
             let new = unique(&n.id, &used);
             used.insert(new.clone());
             renamed.insert(n.id.clone(), new);
         }
     }
 
-    let offset = offset(target, &nodes, &backdrops, how.place);
+    let top_nodes: Vec<&NodeSpec> = nodes.iter().copied().filter(|n| top(&n.id)).collect();
+    let top_backdrops: Vec<&Backdrop> = backdrops.iter().copied().filter(|b| top(&b.id)).collect();
+    let group_boxes: Vec<[f32; 2]> = source.groups.iter().filter(|g| group_ids.contains(&g.id) && top(&g.id)).flat_map(|g| [g.pos, [g.pos[0] + crate::graph::NODE_W, g.pos[1] + crate::graph::NODE_H]]).collect();
+    let offset = offset(target, &top_nodes, &top_backdrops, &group_boxes, how.place);
     let mut added = Merged { renamed: renamed.clone(), ..Merged::default() };
     for n in &nodes {
+        let moves = top(&n.id);
         let mut n = (*n).clone();
         // Wires from nodes not taken: unconnected.
         for input in &mut n.inputs {
@@ -108,27 +122,37 @@ pub fn merge(target: &mut Graph, source: &Graph, how: &Merge) -> Merged {
             }
             rename_refs(&n.op, &mut n.params, old, new);
         }
-        n.pos = n.pos.map(|[x, y]| [x + offset[0], y + offset[1]]);
+        if moves {
+            n.pos = n.pos.map(|[x, y]| [x + offset[0], y + offset[1]]);
+        }
         added.nodes.push(n.id.clone());
         target.nodes.push(n);
     }
     // Bends of the wires among the taken nodes, renamed and moved with them.
     let name = |id: &str| renamed.get(id).cloned().unwrap_or_else(|| id.to_string());
     for b in source.bends.iter().filter(|b| taken.contains(b.src.as_str()) && taken.contains(b.dst.as_str())) {
-        let points = b.points.iter().map(|[x, y]| [x + offset[0], y + offset[1]]).collect();
+        let d = if top(&b.src) && top(&b.dst) { offset } else { [0.0, 0.0] };
+        let points = b.points.iter().map(|[x, y]| [x + d[0], y + d[1]]).collect();
         target.bends.push(crate::graph::WireBend { src: name(&b.src), dst: name(&b.dst), port: b.port, points });
     }
     let mut backdrop_ids: HashSet<String> = target.backdrops.iter().map(|b| b.id.clone()).collect();
+    let mut ids: std::collections::HashMap<String, String> = renamed.clone().into_iter().collect();
     for b in backdrops {
+        let moves = top(&b.id);
         let mut b = b.clone();
         if backdrop_ids.contains(&b.id) {
-            b.id = unique(&b.id, &backdrop_ids);
+            let new = unique(&b.id, &backdrop_ids);
+            ids.insert(b.id.clone(), new.clone());
+            b.id = new;
         }
         backdrop_ids.insert(b.id.clone());
-        b.pos = [b.pos[0] + offset[0], b.pos[1] + offset[1]];
+        if moves {
+            b.pos = [b.pos[0] + offset[0], b.pos[1] + offset[1]];
+        }
         added.backdrops.push(b.id.clone());
         target.backdrops.push(b);
     }
+    added.groups = crate::groups::merge(target, &crate::groups::excerpt(source, &group_ids), &ids, offset);
     added
 }
 
@@ -142,7 +166,7 @@ fn unique(id: &str, used: &HashSet<String>) -> String {
 
 /// How far to move the merged set: beside the target's bounds, or to the
 /// given point.
-fn offset(target: &Graph, nodes: &[&NodeSpec], backdrops: &[&Backdrop], place: Place) -> [f32; 2] {
+fn offset(target: &Graph, nodes: &[&NodeSpec], backdrops: &[&Backdrop], points: &[[f32; 2]], place: Place) -> [f32; 2] {
     let corners = |pos: [f32; 2], size: [f32; 2]| [pos, [pos[0] + size[0], pos[1] + size[1]]];
     let bounds = |points: Vec<[f32; 2]>| {
         points.into_iter().fold(None, |b: Option<([f32; 2], [f32; 2])>, p| {
@@ -152,7 +176,7 @@ fn offset(target: &Graph, nodes: &[&NodeSpec], backdrops: &[&Backdrop], place: P
             })
         })
     };
-    let src = bounds(nodes.iter().filter_map(|n| n.pos).chain(backdrops.iter().flat_map(|b| corners(b.pos, b.size))).collect());
+    let src = bounds(nodes.iter().filter_map(|n| n.pos).chain(backdrops.iter().flat_map(|b| corners(b.pos, b.size))).chain(points.iter().copied()).collect());
     let Some((src_lo, _)) = src else { return [0.0, 0.0] };
     match place {
         Place::At(p) => [p[0] - src_lo[0], p[1] - src_lo[1]],

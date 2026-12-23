@@ -9,6 +9,16 @@ them when they ship. `ROADMAP.md` is the public summary.
 
 On Linux and on the Macs (the DMG), from the release builds.
 
+**Phase 17 (0.17.1)**
+- [ ] Group nodes: ⌥G over the graph groups the selection (renders
+      unchanged); double-click / Enter opens it, Shift+Enter and the
+      breadcrumb go back; wire an Input stub to an inner node, drag an
+      Output stub to another; wire into / out of a group from outside;
+      ⌥⇧G puts nodes back where they were; undo / redo across both;
+      copy / paste a group (nested too), paste while inside one; ⌥G
+      over the viewer still starts Move; Edit ▸ Group with the pointer
+      elsewhere; save, reopen; an old project still opens
+
 **Phase 17 (0.17.0)**
 - [ ] Project Settings ▸ Color: the menu lists Legacy, the built-in
       configs (ACES CG among them), $OCIO (greyed out unless set) and
@@ -231,6 +241,12 @@ On Linux and on the Macs (the DMG), from the release builds.
 
 ## Known gaps and follow-ups
 
+- Groups (0.17.1): group boxes inside a backdrop don't move with it;
+  `Graph::layout` ignores levels (MCP nodes without a position inside a
+  group may land oddly); MCP nodes made through an attached GUI land at
+  the top level even with a group open; ports can't be renamed /
+  reordered; the minimap doesn't show stubs; groups can't be disabled
+  and have no Properties panel (P2b).
 - [ ] Wire bends: not shown in the minimap; Shift+R/T/M into a bent
       wire has no test of its own
 - [ ] 2D handles on cards: with motion blur they follow the frame, not

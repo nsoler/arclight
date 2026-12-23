@@ -21,10 +21,13 @@ use std::str::FromStr;
 /// another running app, finds the files); the project's format, rate and
 /// frames, but not its folder or view state.
 pub fn excerpt(graph: &Graph, file: Option<&Path>, nodes: &[String], backdrops: &[String]) -> Graph {
+    // A group among `nodes` brings what's inside it.
+    let (nodes, inner_backdrops, groups) = crate::groups::expand(graph, nodes);
+    let level = |id: &str| crate::groups::level_of(graph, id);
     let inside = |b: &crate::graph::Backdrop| -> Vec<&NodeSpec> {
         graph.nodes.iter().filter(|n| {
             let (a, z) = n.bounds();
-            b.contains(a, z)
+            b.contains(a, z) && level(&n.id) == level(&b.id)
         }).collect()
     };
     let mut take: Vec<&str> = nodes.iter().map(String::as_str).collect();
@@ -45,7 +48,7 @@ pub fn excerpt(graph: &Graph, file: Option<&Path>, nodes: &[String], backdrops: 
     out.backdrops = graph
         .backdrops
         .iter()
-        .filter(|b| backdrops.contains(&b.id) || {
+        .filter(|b| backdrops.contains(&b.id) || inner_backdrops.contains(&b.id) || {
             let members = inside(b);
             !members.is_empty() && members.iter().all(|n| taken(&n.id))
         })
@@ -53,6 +56,8 @@ pub fn excerpt(graph: &Graph, file: Option<&Path>, nodes: &[String], backdrops: 
         .collect();
     // Bends of the wires among what's taken.
     out.bends = graph.bends.iter().filter(|b| taken(&b.src) && taken(&b.dst)).cloned().collect();
+    out.groups = crate::groups::excerpt(graph, &groups);
+    crate::groups::normalize(&mut out);
     out
 }
 

@@ -76,8 +76,8 @@ const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Mod
 const REDO_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
 const NODE_BROWSER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::E);
 const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
-const GROUP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
-const UNGROUP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
+const BACKDROP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::G);
+const UNBACKDROP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G);
 const PROJECT_SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::P);
 const PREFERENCES: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
 // (⌘C ⌘X ⌘V reach the app as egui's Copy / Cut / Paste events: these
@@ -1155,13 +1155,13 @@ impl App {
                 _ => {}
             }
         }
-        // Ungroup first: shortcut matching ignores an extra Shift.
-        if ctx.input_mut(|i| i.consume_shortcut(&UNGROUP)) {
+        // Remove first: shortcut matching ignores an extra Shift.
+        if ctx.input_mut(|i| i.consume_shortcut(&UNBACKDROP)) {
             if let Some(b) = self.doc.selected_backdrop.clone() {
                 self.doc.delete_backdrop(&b);
             }
-        } else if ctx.input_mut(|i| i.consume_shortcut(&GROUP)) {
-            self.doc.group_selection();
+        } else if ctx.input_mut(|i| i.consume_shortcut(&BACKDROP)) {
+            self.doc.backdrop_selection();
         }
         // Esc clears the node graph's selection (text fields returned above;
         // the node browser handles its own).
@@ -1924,13 +1924,27 @@ impl App {
                     self.doc.select_all();
                     ui.close();
                 }
-                let group = egui::Button::new("Group in a backdrop").shortcut_text(ui.ctx().format_shortcut(&GROUP));
-                if ui.add_enabled(!self.doc.selection().is_empty(), group).clicked() {
-                    self.doc.group_selection();
+                let picked = self.doc.selection();
+                let group = egui::Button::new("Group").shortcut_text(ui.ctx().format_shortcut(&node_editor::GROUP_NODES));
+                if ui.add_enabled(!picked.is_empty(), group).on_hover_text("Put the selected nodes into one group node (double-click it to open it)").clicked() {
+                    self.doc.group_nodes();
                     ui.close();
                 }
-                let ungroup = egui::Button::new("Ungroup (delete the backdrop)").shortcut_text(ui.ctx().format_shortcut(&UNGROUP));
-                if ui.add_enabled(self.doc.selected_backdrop.is_some(), ungroup).clicked() {
+                let groups: Vec<String> = picked.into_iter().filter(|id| arclight::groups::is_group(&self.doc.graph, id)).collect();
+                let ungroup = egui::Button::new("Ungroup").shortcut_text(ui.ctx().format_shortcut(&node_editor::UNGROUP_NODES));
+                if ui.add_enabled(!groups.is_empty(), ungroup).on_hover_text("Put the selected group's nodes back in its place").clicked() {
+                    for id in groups {
+                        self.doc.ungroup(&id);
+                    }
+                    ui.close();
+                }
+                let backdrop = egui::Button::new("Backdrop around selection").shortcut_text(ui.ctx().format_shortcut(&BACKDROP));
+                if ui.add_enabled(!self.doc.selection().is_empty(), backdrop).clicked() {
+                    self.doc.backdrop_selection();
+                    ui.close();
+                }
+                let unbackdrop = egui::Button::new("Remove backdrop").shortcut_text(ui.ctx().format_shortcut(&UNBACKDROP));
+                if ui.add_enabled(self.doc.selected_backdrop.is_some(), unbackdrop).clicked() {
                     if let Some(b) = self.doc.selected_backdrop.clone() {
                         self.doc.delete_backdrop(&b);
                     }

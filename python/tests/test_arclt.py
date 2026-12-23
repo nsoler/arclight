@@ -118,6 +118,21 @@ class ArcltTest(unittest.TestCase):
             self.assertTrue(report["passed"], report["summary"])
             self.assertTrue(all(r["pass"] for r in report["rows"]))
 
+    def test_groups(self):
+        plate = arclt.create_node("constant", name="plate")
+        soft = arclt.create_node("blur", plate, name="soft")
+        look = arclt.create_node("grade", soft, name="look")
+        gid = arclt.group_nodes(soft, look, title="Look")
+        [g] = arclt.groups()
+        self.assertEqual((g["id"], g["title"], g["nodes"]), (gid, "Look", ["soft", "look"]))
+        self.assertEqual(g["inputs"][0]["source"], "plate")
+        soft.rename("softer")
+        self.assertEqual(arclt.groups()[0]["nodes"], ["softer", "look"])
+        self.assertEqual(arclt.ungroup(gid), ["softer", "look"])
+        self.assertEqual(arclt.groups(), [])
+        with self.assertRaisesRegex(arclt.ArcltError, "nothing to group"):
+            arclt.group_nodes()
+
     def test_backdrops(self):
         plate = arclt.create_node("constant", name="plate")
         soft = arclt.create_node("blur", plate, name="soft")

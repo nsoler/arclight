@@ -28,6 +28,10 @@ use crate::doc::{Doc, NODE_H, NODE_W};
 use crate::graph_thumbs;
 use crate::wire_path;
 use crate::properties::{backdrop_color32, backdrop_palette};
+
+#[path = "group_level.rs"]
+mod group_level;
+pub use group_level::{GROUP_NODES, UNGROUP_NODES};
 use arclight::graph::Backdrop;
 use arclight::ops::{self, Category};
 use arclight::ops::OpInfo;
@@ -102,6 +106,12 @@ enum Wire {
     FromOutput(String),
     /// Dragging from an unconnected input toward an output.
     FromInput(String, usize),
+    /// From a group box's unconnected input `.1` toward an output.
+    FromGroupInput(String, usize),
+    /// From the open group's input stub `.0` toward an inner input.
+    FromStub(usize),
+    /// From the open group's output stub `.0` toward an inner output.
+    ToStub(usize),
 }
 
 pub struct NodeEditor {
@@ -163,14 +173,19 @@ fn fit_view(bounds: Rect, size: Vec2) -> (f32, Vec2) {
     (zoom, size / 2.0 - b.center().to_vec2() * zoom)
 }
 
-/// Every node and backdrop, in graph coordinates.
+/// Every node, backdrop and group on the open level (and its stubs), in
+/// graph coordinates.
 fn content_bounds(doc: &Doc) -> Rect {
-    let nodes = doc.graph.nodes.iter().map(|n| {
+    let nodes = doc.graph.nodes.iter().filter(|n| doc.shown(&n.id)).map(|n| {
         let (a, b) = Doc::node_box(n);
         Rect::from_min_max(Pos2::new(a[0], a[1]), Pos2::new(b[0], b[1]))
     });
-    let boxes = doc.graph.backdrops.iter().map(|b| Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.size[0], b.size[1])));
-    nodes.chain(boxes).fold(Rect::NOTHING, |acc, r| acc.union(r))
+    let boxes = doc.graph.backdrops.iter().filter(|b| doc.shown(&b.id)).map(|b| Rect::from_min_size(Pos2::new(b.pos[0], b.pos[1]), Vec2::new(b.size[0], b.size[1])));
+    let open = doc.graph.groups.iter().find(|g| Some(g.id.as_str()) == doc.level());
+    let stubs = open.into_iter().flat_map(|g| g.inputs.iter().map(|i| i.pos).chain(g.outputs.iter().map(|o| o.pos)));
+    let groups = doc.graph.groups.iter().filter(|g| g.parent.as_deref() == doc.level()).map(|g| g.pos).chain(stubs);
+    let groups = groups.map(|p| Rect::from_min_size(Pos2::new(p[0], p[1]), Vec2::new(NODE_W, NODE_H)));
+    nodes.chain(boxes).chain(groups).fold(Rect::NOTHING, |acc, r| acc.union(r))
 }
 
 /// A backdrop's smallest size (graph units).
@@ -533,6 +548,9 @@ impl NodeEditor {
             });
             return;
         }
+        if self.group_keys(ctx, doc) {
+            return;
+        }
         // D: the selected nodes off (bypassed), or on again.
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::D)) {
             doc.toggle_disabled_selection();
@@ -796,11 +814,14 @@ impl NodeEditor {
 
         self.backdrops(ui, &painter, doc);
 
-        // Snapshot geometry so we can mutate the doc while handling input.
+        // Snapshot geometry so we can mutate the doc while handling input:
+        // the nodes on the open level, and its groups.
+        let lv = self.level_geo(doc);
         let geo: Vec<(String, String, Rect, usize)> = doc
             .graph
             .nodes
             .iter()
+            .filter(|n| doc.shown(&n.id))
             .map(|n| (n.id.clone(), n.op.clone(), self.node_rect(n.pos.unwrap_or([0.0, 0.0])), n.inputs.len()))
             .collect();
         let rect_of = |id: &str| geo.iter().find(|g| g.0 == id).map(|g| g.2);
@@ -824,7 +845,9 @@ impl NodeEditor {
                 }
             }
         }
+        self.level_wires(doc, &lv, &painter, wire_stroke);
         self.bends_ui(ui, &painter, doc, mods);
+        self.groups_ui(ui, &painter, doc, &lv, mods);
 
         // Nodes.
         for (id, op, r, _) in &geo {
@@ -982,16 +1005,17 @@ impl NodeEditor {
         let in_port = |dst: &str, i: usize| geo.iter().find(|g| g.0 == dst).map(|g| Self::in_port(g.2, i, g.3));
         if let (Some(wire), Some(ptr)) = (&self.wire, pointer) {
             let anchor = match wire {
-                Wire::FromOutput(src) => rect_of(src).map(Self::out_port),
+                Wire::FromOutput(src) => rect_of(src).map(Self::out_port).or_else(|| self.group_anchor(doc, &lv, wire)),
                 Wire::FromInput(dst, i) => in_port(dst, *i),
+                _ => self.group_anchor(doc, &lv, wire),
             };
             let color = Color32::from_rgb(240, 170, 60);
             // Over a node that takes it: lit, and the wire's end on the port.
             let mut end = ptr;
             if let Some((src, dst, i)) = &body {
                 let (node, port) = match wire {
-                    Wire::FromOutput(_) => (dst, in_port(dst, *i)),
-                    Wire::FromInput(..) => (src, rect_of(src).map(Self::out_port)),
+                    Wire::FromOutput(_) | Wire::FromStub(_) => (dst, in_port(dst, *i)),
+                    _ => (src, rect_of(src).map(Self::out_port)),
                 };
                 if let Some(r) = rect_of(node) {
                     painter.rect(r, 6.0 * self.zoom, color.gamma_multiply(0.15), Stroke::new(2.5, color), egui::StrokeKind::Outside);
@@ -1001,13 +1025,13 @@ impl NodeEditor {
             if let Some(a) = anchor {
                 let s = Stroke::new(2.0, color);
                 match wire {
-                    Wire::FromOutput(_) => painter.add(bezier(a, end, s, self.straight_wires)),
-                    Wire::FromInput(..) => painter.add(bezier(end, a, s, self.straight_wires)),
+                    Wire::FromOutput(_) | Wire::FromStub(_) => painter.add(bezier(a, end, s, self.straight_wires)),
+                    _ => painter.add(bezier(end, a, s, self.straight_wires)),
                 };
             }
         }
         if self.wire.is_some() && ui.input(|i| i.pointer.any_released()) {
-            if let (Some(wire), Some(ptr)) = (self.wire.take(), pointer) {
+            if let Some((wire, ptr)) = self.wire.take().zip(pointer).and_then(|(w, p)| Some((self.release_on_groups(doc, &lv, &geo, w, p)?, p))) {
                 match wire {
                     Wire::FromOutput(src) => {
                         if let Some((dst, i)) = self.input_at(&geo, ptr) {
@@ -1052,17 +1076,20 @@ impl NodeEditor {
                             }
                         }
                     },
+                    _ => {}
                 }
             }
         }
         if self.wire.is_some() {
             ui.ctx().request_repaint();
         }
-        self.box_select(ui, &painter, &bg, doc, &geo);
+        let boxed: Vec<(String, String, Rect, usize)> = geo.iter().cloned().chain(lv.boxes.iter().map(|b| (b.id.clone(), String::new(), b.r, 0))).collect();
+        self.box_select(ui, &painter, &bg, doc, &boxed);
         if let Some(mm) = minimap {
             self.minimap(ui, &painter, doc, mm);
         }
         self.fit_button(ui, doc);
+        self.breadcrumb(ui, doc);
     }
 
     /// A drag on empty space draws a box; on release the nodes it touches
@@ -1229,7 +1256,7 @@ impl NodeEditor {
     /// onto the grid when snapping, where not squared), ⌘/Ctrl-click it to
     /// take it out, click it to select its wire.
     fn bends_ui(&mut self, ui: &egui::Ui, painter: &egui::Painter, doc: &mut Doc, mods: Modifiers) {
-        let live: Vec<(String, usize, Vec<[f32; 2]>)> = doc.graph.bends.iter().filter(|b| !doc.graph.bends_of(&b.dst, b.port).is_empty()).map(|b| (b.dst.clone(), b.port, b.points.clone())).collect();
+        let live: Vec<(String, usize, Vec<[f32; 2]>)> = doc.graph.bends.iter().filter(|b| !doc.graph.bends_of(&b.dst, b.port).is_empty() && doc.shown(&b.dst) && doc.shown(&b.src)).map(|b| (b.dst.clone(), b.port, b.points.clone())).collect();
         let hovered_wire = ui.input(|i| i.pointer.hover_pos()).and_then(|p| self.wire_at(doc, p, None));
         let mut edit: Option<(String, usize, Vec<[f32; 2]>)> = None;
         for (dst, port, pts) in live {
@@ -1298,8 +1325,12 @@ impl NodeEditor {
         }
         let n = doc.selection().len();
         let what = if n == 1 { "this node".to_string() } else { format!("{n} nodes") };
-        if ui.add(egui::Button::new(format!("Group {what} in a backdrop")).shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::G)))).clicked() {
-            doc.group_selection();
+        if ui.add(egui::Button::new(format!("Group {what}")).shortcut_text(ui.ctx().format_shortcut(&GROUP_NODES))).on_hover_text("One group node in their place; double-click it to open it").clicked() {
+            doc.group_nodes();
+            ui.close();
+        }
+        if ui.add(egui::Button::new(format!("Backdrop around {what}")).shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::G)))).clicked() {
+            doc.backdrop_selection();
             ui.close();
         }
         if ui.add(egui::Button::new(format!("Delete {what}")).shortcut_text("⌫")).clicked() {
@@ -1313,7 +1344,8 @@ impl NodeEditor {
     /// swatch picks a color, corners resize.
     fn backdrops(&mut self, ui: &mut egui::Ui, painter: &egui::Painter, doc: &mut Doc) {
         let z = self.zoom;
-        for b in doc.graph.backdrops.clone() {
+        let shown: Vec<_> = doc.graph.backdrops.iter().filter(|b| doc.shown(&b.id)).cloned().collect();
+        for b in shown {
             let r = Rect::from_min_size(self.to_screen(Pos2::new(b.pos[0], b.pos[1])), Vec2::new(b.size[0], b.size[1]) * z);
             let bar = Rect::from_min_size(r.min, Vec2::new(r.width(), (Backdrop::TITLE_PAD * z).min(r.height())));
             let color = backdrop_color32(b.color);
@@ -1363,7 +1395,7 @@ impl NodeEditor {
                     doc.select_nodes(&doc.backdrop_nodes(&b.id), false);
                     ui.close();
                 }
-                let ungroup = egui::Button::new("Ungroup (delete the box)").shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G)));
+                let ungroup = egui::Button::new("Remove backdrop (its nodes stay)").shortcut_text(ui.ctx().format_shortcut(&egui::KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::G)));
                 if ui.add(ungroup).on_hover_text("The nodes stay").clicked() {
                     doc.delete_backdrop(&b.id);
                     ui.close();
@@ -1467,6 +1499,7 @@ impl NodeEditor {
                 }
                 body_output(doc, node, dst, *i).then(|| (node.to_string(), dst.clone(), *i))
             }
+            _ => None,
         }
     }
 
@@ -1483,10 +1516,10 @@ impl NodeEditor {
     fn wire_at(&self, doc: &Doc, p: Pos2, skip: Option<&str>) -> Option<WireRef> {
         let rect_of = |id: &str| doc.node(id).map(|n| self.node_rect(n.pos.unwrap_or([0.0, 0.0])));
         let mut best: Option<(f32, WireRef)> = None;
-        for n in &doc.graph.nodes {
+        for n in doc.graph.nodes.iter().filter(|n| doc.shown(&n.id)) {
             let Some(to) = rect_of(&n.id) else { continue };
             for (i, src) in n.inputs.iter().enumerate() {
-                let Some(from) = rect_of(src).filter(|_| skip != Some(src.as_str()) && skip != Some(n.id.as_str())) else { continue };
+                let Some(from) = rect_of(src).filter(|_| skip != Some(src.as_str()) && skip != Some(n.id.as_str()) && doc.shown(src)) else { continue };
                 let d = wire_path::distance(&self.wire_segments(doc, Self::out_port(from), Self::in_port(to, i, n.inputs.len()), &n.id, i), p);
                 if d < WIRE_GRAB && best.as_ref().is_none_or(|b| d < b.0) {
                     best = Some((d, WireRef { src: src.clone(), dst: n.id.clone(), port: i }));
@@ -1541,16 +1574,16 @@ impl NodeEditor {
 
         painter.rect(mm, 4.0, Color32::from_black_alpha(170), Stroke::new(1.0, Color32::from_gray(80)), egui::StrokeKind::Inside);
         let clip = painter.with_clip_rect(mm);
-        for b in &doc.graph.backdrops {
+        for b in doc.graph.backdrops.iter().filter(|b| doc.shown(&b.id)) {
             let r = Rect::from_min_max(to_map(Pos2::new(b.pos[0], b.pos[1])), to_map(Pos2::new(b.pos[0] + b.size[0], b.pos[1] + b.size[1])));
             clip.rect_filled(r, 1.0, backdrop_color32(b.color).gamma_multiply(0.45));
         }
-        for n in &doc.graph.nodes {
-            let p = n.pos.unwrap_or([0.0, 0.0]);
+        let groups = doc.graph.groups.iter().filter(|g| g.parent.as_deref() == doc.level()).map(|g| (&g.id, g.pos, Color32::from_rgb(64, 74, 96)));
+        let nodes = doc.graph.nodes.iter().filter(|n| doc.shown(&n.id)).map(|n| (&n.id, n.pos.unwrap_or([0.0, 0.0]), ops::info(&n.op).map_or(Color32::from_gray(80), |i| category_color(i.category))));
+        for (id, p, color) in nodes.chain(groups) {
             let r = Rect::from_min_max(to_map(Pos2::new(p[0], p[1])), to_map(Pos2::new(p[0] + NODE_W, p[1] + NODE_H)));
-            let color = ops::info(&n.op).map_or(Color32::from_gray(80), |i| category_color(i.category));
             clip.rect_filled(r, 1.0, color);
-            if doc.is_selected(&n.id) {
+            if doc.is_selected(id) {
                 clip.rect_stroke(r, 1.0, Stroke::new(1.0, SELECTED), egui::StrokeKind::Outside);
             }
         }
@@ -2427,7 +2460,7 @@ mod tests {
         let outside = doc.add_node("constant", [700.0, 0.0]);
         let partly = doc.add_node("constant", [300.0, 120.0]);
         doc.select_nodes(&[a.clone(), b.clone()], false);
-        let bid = doc.group_selection().unwrap();
+        let bid = doc.backdrop_selection().unwrap();
         assert_eq!(doc.selected_backdrop.as_ref(), Some(&bid));
         let bd = doc.graph.backdrop(&bid).unwrap().clone();
         assert_eq!((bd.pos, bd.size), ([-20.0, -50.0], [390.0, 216.0]), "fits a and b plus padding and the title");
@@ -2513,7 +2546,7 @@ mod tests {
         let a = doc.add_node("constant", [0.0, 0.0]);
         doc.add_node("blur", [2400.0, 900.0]);
         doc.select_nodes(&[a], false);
-        doc.group_selection().unwrap();
+        doc.backdrop_selection().unwrap();
         h.frame(&mut doc, vec![]);
         assert_eq!(h.ed.zoom, 1.0, "nothing moves until asked");
         let button = h.ed.rect.right_top() + Vec2::new(-26.0, 18.0);
@@ -2530,6 +2563,74 @@ mod tests {
 
     fn key(key: Key, modifiers: Modifiers) -> egui::Event {
         egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }
+    }
+
+    /// Group nodes in the editor: ⌥G only with the pointer over the graph
+    /// (elsewhere the key is left for the viewer's Move); Enter, a
+    /// double-click, Shift+Enter and the breadcrumb move between levels;
+    /// only the open level's nodes are drawn; an input stub's wire
+    /// dropped on an inner port feeds it; ⌥⇧G takes the group apart.
+    #[test]
+    fn group_nodes_in_the_editor() {
+        let mut doc = Doc::new(Graph::default(), None);
+        let plate = doc.add_node("checkerboard", [100.0, 100.0]);
+        let blur = doc.add_node("blur", [300.0, 100.0]);
+        let grade = doc.add_node("grade", [500.0, 100.0]);
+        doc.connect(&plate, &blur, 0);
+        doc.connect(&blur, &grade, 0);
+        doc.select_nodes(std::slice::from_ref(&blur), false);
+        let mut h = Harness::new();
+        // Off the editor: nothing, and the key is still there for others.
+        let off = Pos2::new(5000.0, 5000.0);
+        h.frame(&mut doc, vec![egui::Event::PointerMoved(off)]);
+        let alt_g = || egui::Event::Key { key: Key::G, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::ALT };
+        h.mods = Modifiers::ALT;
+        h.frame(&mut doc, vec![alt_g()]);
+        assert!(doc.graph.groups.is_empty());
+        assert!(h.ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::G, .. }))), "left unconsumed");
+        // Over it: grouped, the group selected.
+        let over = h.rect(&doc, &plate).center() + Vec2::new(0.0, 200.0);
+        h.frame(&mut doc, vec![egui::Event::PointerMoved(over)]);
+        h.frame(&mut doc, vec![alt_g()]);
+        h.mods = Modifiers::NONE;
+        assert_eq!(doc.graph.groups.len(), 1);
+        let gid = doc.graph.groups[0].id.clone();
+        assert_eq!(doc.selection(), std::slice::from_ref(&gid));
+        // Enter opens it; only blur and the stubs are on the level.
+        h.frame(&mut doc, vec![key(Key::Enter, Modifiers::NONE)]);
+        assert_eq!(doc.levels, std::slice::from_ref(&gid));
+        let lv = h.ed.level_geo(&doc);
+        assert_eq!((lv.boxes.len(), lv.ins.len(), lv.outs.len()), (0, 1, 1));
+        // Fit frames the level: blur between its stubs, not the top level.
+        let b = content_bounds(&doc);
+        assert!(b.contains(Pos2::new(310.0, 110.0)) && b.width() < NODE_W * 3.0 + 200.0 + 1.0, "{b:?}");
+        // A new node inside, fed from the input stub by a wire.
+        let more = doc.add_node("grade", [300.0, 300.0]);
+        h.frame(&mut doc, vec![]);
+        let lv = h.ed.level_geo(&doc);
+        let from = NodeEditor::out_port(lv.ins[0].r);
+        let to = NodeEditor::in_port(h.rect(&doc, &more), 0, doc.node(&more).unwrap().inputs.len());
+        h.drag(&mut doc, from, to);
+        assert_eq!(doc.node(&more).unwrap().inputs[0], plate, "fed from outside");
+        assert_eq!(doc.graph.groups[0].inputs[0].targets.len(), 2);
+        // Shift+Enter: back out, the group selected; a double-click opens it again.
+        h.frame(&mut doc, vec![egui::Event::PointerMoved(over)]);
+        h.frame(&mut doc, vec![key(Key::Enter, Modifiers::SHIFT)]);
+        assert!(doc.levels.is_empty() && doc.selection() == [gid.clone()]);
+        let b = h.ed.level_geo(&doc).boxes[0].r.center();
+        h.frame(&mut doc, vec![egui::Event::PointerMoved(b)]);
+        for _ in 0..2 {
+            h.frame(&mut doc, vec![Harness::button(b, true)]);
+            h.frame(&mut doc, vec![Harness::button(b, false)]);
+        }
+        assert_eq!(doc.levels, std::slice::from_ref(&gid));
+        doc.close_to(0);
+        // ⌥⇧G over the graph: ungrouped.
+        h.frame(&mut doc, vec![egui::Event::PointerMoved(over)]);
+        h.mods = Modifiers::ALT | Modifiers::SHIFT;
+        h.frame(&mut doc, vec![egui::Event::Key { key: Key::G, physical_key: None, pressed: true, repeat: false, modifiers: h.mods }]);
+        assert!(doc.graph.groups.is_empty());
+        assert_eq!(doc.node(&grade).unwrap().inputs[0], blur);
     }
 
     /// The browser lists templates after the nodes, by the same search;

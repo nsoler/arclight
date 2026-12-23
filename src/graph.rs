@@ -264,6 +264,10 @@ pub struct Graph {
     /// Wires' bend points in the node editor (ignored by the engine).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bends: Vec<WireBend>,
+    /// Group nodes: which nodes sit inside each (ignored by the engine,
+    /// which sees every node flat; see [`crate::groups`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<crate::groups::Group>,
     /// How the GUI's views were left (the 3D viewport's camera), saved with
     /// the project but not part of it (see [`ViewState`]).
     #[serde(default, skip_serializing_if = "ViewState::is_empty")]

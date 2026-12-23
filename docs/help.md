@@ -22,6 +22,28 @@ selected node in **Properties** on the right. On macOS, ⌘ stands for Ctrl.
 
 **Fit** (top-right corner of the Node Graph) or **F** with the pointer over it frames every node and backdrop.
 
+## Group nodes
+
+A **group node** stands for a set of nodes, so a big graph reads as a few
+blocks. Select nodes and press **⌥G** (pointer over the Node Graph), or
+use **Edit ▸ Group** or a node's right-click menu. The nodes are replaced
+by one node; wires that crossed the selection's edge become its inputs
+(one per outside node feeding in) and outputs (one per inside node used
+outside). Rendering is exactly the same as before.
+
+- **Open** a group: double-click it, or select it and press **Enter**.
+  Only its nodes show, with an **Input** stub for each input and an
+  **Output** stub for each output. Drag from an Input stub's port to an
+  inner node to feed it from outside; drag an Output stub's port to an
+  inner node's output to offer that node instead.
+- **Go back out**: **Shift+Enter**, or click a name in the breadcrumb at
+  the top-left (**Top › Look › …**).
+- New nodes and pastes go into the open group. Groups can hold groups.
+- Right-click a group to change its title, open it, **Ungroup** it
+  (**⌥⇧G**: its nodes go back where it sits) or delete it with its nodes.
+- Copy and paste, Import project and templates bring a group with
+  everything inside it.
+
 Over the Node Graph: **Shift+Tab** opens the node browser at the pointer (like right-click); **Shift+R**, **Shift+T**, **Shift+M** add a Media In, Transform or Merge there, into the wire under the pointer (or the selected wire), else after the selected node.
 
 Read and Media In nodes show their clip's first frame above them (hidden when zoomed far out); click it to select the node, double-click to view it. **View ▸ Node thumbnails** turns them off.
@@ -239,7 +261,9 @@ included.
 - Click to select; **⇧** or **⌘** click to add or remove.
 - Drag a box on empty space (**⇧** adds).
 - **⌘A** selects all, **Esc** none.
-- **⌘G** groups the selection in a backdrop, **⇧⌘G** ungroups.
+- **⌥G** groups the selection into a group node, **⌥⇧G** ungroups it
+  (both with the pointer over the Node Graph; also in the Edit menu).
+- **⌘G** puts a backdrop around the selection, **⇧⌘G** removes it.
 - **⌘C** / **⌘X** / **⌘V** copy, cut and paste nodes (with a selected
   backdrop, its nodes too) through the clipboard, between projects and
   running ArclightVFX windows too: a paste lands at the pointer when it's

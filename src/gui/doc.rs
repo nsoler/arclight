@@ -8,6 +8,7 @@
 
 use arclight::anim::{self, Interp};
 use arclight::graph::{Backdrop, Graph, NodeSpec};
+use arclight::groups;
 pub use arclight::graph::{NODE_H, NODE_W};
 use arclight::ops;
 use serde_json::Value;
@@ -67,6 +68,10 @@ pub struct Doc {
     history: History,
     /// The most undo steps kept (0: no limit; Preferences ▸ Files).
     pub undo_levels: usize,
+    /// The groups opened in the node editor, outermost first: the last is
+    /// the level shown, where new nodes and pastes land. View state: not
+    /// saved or undone.
+    pub levels: Vec<String>,
 }
 
 /// A revision no document has had yet: unique across the process, so a
@@ -80,7 +85,7 @@ fn next_revision() -> u64 {
 impl Doc {
     pub fn new(graph: Graph, path: Option<PathBuf>) -> Doc {
         let history = History { undo: Vec::new(), redo: Vec::new(), committed: Graph::default(), committed_edits: 0 };
-        let mut doc = Doc { graph, selected: None, selection: Vec::new(), selection_for: None, selected_backdrop: None, selected_wire: None, show_3d: None, intro_3d: false, view_override: None, active_viewer: None, view_format: None, revision: next_revision(), path, dirty: false, edits: 0, history, undo_levels: UNDO_LEVELS };
+        let mut doc = Doc { graph, selected: None, selection: Vec::new(), selection_for: None, selected_backdrop: None, selected_wire: None, show_3d: None, intro_3d: false, view_override: None, active_viewer: None, view_format: None, revision: next_revision(), path, dirty: false, edits: 0, history, undo_levels: UNDO_LEVELS, levels: Vec::new() };
         doc.normalize();
         doc.auto_layout();
         doc.history.committed = doc.graph.clone();
@@ -156,7 +161,11 @@ impl Doc {
         self.changed();
         self.history.committed_edits = self.edits;
         let sel = self.selection();
-        self.set_selection(sel.into_iter().filter(|id| self.graph.node(id).is_some()).collect());
+        self.set_selection(sel.into_iter().filter(|id| self.exists(id)).collect());
+        // An open group undone away: back out to the nearest one left.
+        if let Some(k) = self.levels.iter().position(|l| !groups::is_group(&self.graph, l)) {
+            self.levels.truncate(k);
+        }
         if self.selected_backdrop.as_ref().is_some_and(|b| self.graph.backdrop(b).is_none()) {
             self.selected_backdrop = None;
         }
@@ -173,7 +182,7 @@ impl Doc {
         match &self.selected {
             None => Vec::new(),
             Some(p) if self.selection_for.as_ref() != Some(p) => vec![p.clone()],
-            Some(_) => self.selection.iter().filter(|id| self.graph.node(id).is_some()).cloned().collect(),
+            Some(_) => self.selection.iter().filter(|id| self.exists(id)).cloned().collect(),
         }
     }
 
@@ -243,13 +252,17 @@ impl Doc {
     /// (all in this frame's edit).
     pub fn import(&mut self, source: &Graph, how: &arclight::graph_merge::Merge) -> arclight::graph_merge::Merged {
         let added = arclight::graph_merge::merge(&mut self.graph, source, how);
-        self.set_selection(added.nodes.clone());
+        let all: Vec<String> = added.nodes.iter().chain(&added.backdrops).chain(&added.groups).cloned().collect();
+        let top: Vec<String> = all.iter().filter(|id| groups::level_of(&self.graph, id).is_none()).cloned().collect();
+        groups::adopt(&mut self.graph, &top, self.levels.last().map(String::as_str));
+        self.set_selection(top.into_iter().filter(|id| self.graph.backdrop(id).is_none()).collect());
         self.changed();
         added
     }
 
+    /// Every node and group on the open level.
     pub fn select_all(&mut self) {
-        let ids: Vec<String> = self.graph.nodes.iter().map(|n| n.id.clone()).collect();
+        let ids: Vec<String> = self.on_level();
         // Keep the primary the primary.
         let mut ids: Vec<String> = ids.into_iter().filter(|id| Some(id) != self.selected.as_ref()).collect();
         ids.extend(self.selected.clone());
@@ -269,8 +282,12 @@ impl Doc {
         self.selected_wire = None;
     }
 
-    /// Move nodes `ids` by `d` (graph units).
+    /// Move nodes (and group nodes) `ids` by `d` (graph units).
     pub fn move_nodes(&mut self, ids: &[String], d: [f32; 2]) {
+        for g in self.graph.groups.iter_mut().filter(|g| ids.contains(&g.id)) {
+            g.pos[0] += d[0];
+            g.pos[1] += d[1];
+        }
         for id in ids {
             if let Some(n) = self.node_mut(id) {
                 let p = n.pos.get_or_insert([0.0, 0.0]);
@@ -350,7 +367,7 @@ impl Doc {
 
     /// Put a backdrop behind the selected nodes, fitted to them, and select
     /// it. None when no nodes are selected.
-    pub fn group_selection(&mut self) -> Option<String> {
+    pub fn backdrop_selection(&mut self) -> Option<String> {
         let sel = self.selection();
         let id = self.graph.new_backdrop_id();
         let boxes = sel.iter().filter_map(|s| self.graph.node(s)).map(Self::node_box);
@@ -366,6 +383,7 @@ impl Doc {
     pub fn delete_backdrop(&mut self, id: &str) {
         let before = self.graph.backdrops.len();
         self.graph.backdrops.retain(|b| b.id != id);
+        groups::normalize(&mut self.graph);
         if self.selected_backdrop.as_deref() == Some(id) {
             self.selected_backdrop = None;
         }
@@ -387,10 +405,90 @@ impl Doc {
     /// The nodes fully inside backdrop `id`: the ones that move with it.
     pub fn backdrop_nodes(&self, id: &str) -> Vec<String> {
         let Some(b) = self.graph.backdrop(id) else { return Vec::new() };
+        let level = groups::level_of(&self.graph, id);
         self.graph.nodes.iter().filter(|n| {
             let (a, c) = Self::node_box(n);
-            b.contains(a, c)
+            b.contains(a, c) && groups::level_of(&self.graph, &n.id) == level
         }).map(|n| n.id.clone()).collect()
+    }
+
+    // ---- Group nodes ----
+
+    /// Whether `id` names a node or a group.
+    pub fn exists(&self, id: &str) -> bool {
+        self.graph.node(id).is_some() || groups::is_group(&self.graph, id)
+    }
+
+    /// Whether `id` (a node, backdrop or group) sits on the open level.
+    pub fn shown(&self, id: &str) -> bool {
+        groups::level_of(&self.graph, id) == self.level()
+    }
+
+    /// The group open in the node editor; None: the top level.
+    pub fn level(&self) -> Option<&str> {
+        self.levels.last().map(String::as_str)
+    }
+
+    /// The nodes and groups on the open level.
+    pub fn on_level(&self) -> Vec<String> {
+        let level = self.level();
+        let nodes = self.graph.nodes.iter().map(|n| &n.id).filter(|id| groups::level_of(&self.graph, id) == level);
+        let inner = self.graph.groups.iter().filter(|g| g.parent.as_deref() == level).map(|g| &g.id);
+        nodes.chain(inner).cloned().collect()
+    }
+
+    /// Put the selected nodes and groups (and the backdrops holding only
+    /// them) into a new group node, and select it (⌥G). None with nothing
+    /// selected.
+    pub fn group_nodes(&mut self) -> Option<String> {
+        let mut ids = self.selection();
+        if ids.is_empty() {
+            return None;
+        }
+        let level = groups::level_of(&self.graph, &ids[0]).map(str::to_string);
+        ids.retain(|id| groups::level_of(&self.graph, id) == level.as_deref());
+        for b in &self.graph.backdrops {
+            let inside = self.backdrop_nodes(&b.id);
+            if groups::level_of(&self.graph, &b.id) == level.as_deref() && !inside.is_empty() && inside.iter().all(|n| ids.contains(n)) {
+                ids.push(b.id.clone());
+            }
+        }
+        let id = groups::group(&mut self.graph, &ids, "Group").ok()?;
+        self.select_only(&id);
+        self.changed();
+        Some(id)
+    }
+
+    /// Take group `id` apart, its nodes and groups selected (⌥⇧G). False
+    /// when it isn't a group.
+    pub fn ungroup(&mut self, id: &str) -> bool {
+        let Ok(freed) = groups::ungroup(&mut self.graph, id) else { return false };
+        self.levels.retain(|l| l != id);
+        let sel = freed.into_iter().filter(|f| self.exists(f)).collect();
+        self.set_selection(sel);
+        self.changed();
+        true
+    }
+
+    /// Show group `id`'s inside in the node editor (it must sit on the
+    /// open level).
+    pub fn open_group(&mut self, id: &str) -> bool {
+        if !groups::is_group(&self.graph, id) || groups::level_of(&self.graph, id) != self.level() {
+            return false;
+        }
+        self.levels.push(id.to_string());
+        self.clear_selection();
+        true
+    }
+
+    /// Back out to `depth` groups deep (0: the top level), the group left
+    /// selected.
+    pub fn close_to(&mut self, depth: usize) {
+        if depth < self.levels.len() {
+            let left = self.levels[depth].clone();
+            self.levels.truncate(depth);
+            self.select_only(&left);
+        }
     }
 
     pub fn node(&self, id: &str) -> Option<&NodeSpec> {
@@ -421,12 +519,13 @@ impl Doc {
         }
         // Bends go with their wire (deleted, disconnected, rewired).
         self.graph.prune_bends();
+        groups::normalize(&mut self.graph);
     }
 
     pub fn unique_id(&self, base: &str) -> String {
         (1..)
             .map(|i| format!("{base}{i}"))
-            .find(|id| self.node(id).is_none())
+            .find(|id| !self.exists(id))
             .unwrap()
     }
 
@@ -453,6 +552,7 @@ impl Doc {
             pos: Some(pos),
             disabled: false,
         });
+        groups::adopt(&mut self.graph, std::slice::from_ref(&id), self.levels.last().map(String::as_str));
         self.changed();
         id
     }
@@ -623,6 +723,13 @@ impl Doc {
     /// Remove a node. Downstream ports it fed are reconnected to its first
     /// input, so deleting a node from the middle of a chain keeps the chain.
     pub fn delete_node(&mut self, id: &str) {
+        if groups::is_group(&self.graph, id) {
+            groups::delete(&mut self.graph, id);
+            let rest: Vec<String> = self.selection().into_iter().filter(|s| s != id).collect();
+            self.set_selection(rest);
+            self.changed();
+            return;
+        }
         let Some(i) = self.graph.nodes.iter().position(|n| n.id == id) else { return };
         let removed = self.graph.nodes.remove(i);
         let heal = removed.inputs.first().cloned().unwrap_or_default();
@@ -761,7 +868,7 @@ impl Doc {
         if new == old {
             return Ok(());
         }
-        if self.node(new).is_some() {
+        if self.exists(new) {
             return Err(format!("'{new}' is already used"));
         }
         for n in &mut self.graph.nodes {
@@ -776,6 +883,7 @@ impl Doc {
             arclight::graph_merge::rename_refs(&n.op, &mut n.params, old, new);
         }
         self.graph.rename_in_bends(old, new);
+        groups::rename(&mut self.graph, old, new);
         let lists = [&mut self.selected, &mut self.view_override, &mut self.active_viewer, &mut self.selection_for].into_iter().flatten();
         for id in lists.chain(self.selection.iter_mut()) {
             if id == old {
@@ -1013,6 +1121,67 @@ mod tests {
         assert_ne!(Doc::new(Graph::default(), None).revision, b.revision);
     }
 
+    /// Group nodes in the document: Group and Ungroup are one undo step
+    /// each; the open level takes new nodes and pastes, select-all stays on
+    /// it; deleting a group takes its insides; renames keep membership; an
+    /// undo that removes the open group backs out of it.
+    #[test]
+    fn group_nodes_levels_and_undo() {
+        let mut d = Doc::new(Graph::default(), None);
+        let c = d.add_node("constant", [0.0, 0.0]);
+        let b = d.add_node("blur", [200.0, 0.0]);
+        let gr = d.add_node("grade", [400.0, 0.0]);
+        d.connect(&c, &b, 0);
+        d.connect(&b, &gr, 0);
+        d.commit(false);
+        let flat = d.graph.clone();
+        d.select_nodes(std::slice::from_ref(&b), false);
+        let gid = d.group_nodes().unwrap();
+        d.commit(false);
+        assert_eq!(d.selection(), std::slice::from_ref(&gid));
+        assert_eq!(d.on_level(), [c.clone(), gr.clone(), gid.clone()]);
+        d.undo();
+        assert_eq!(d.graph, flat, "group: one step");
+        d.redo();
+        // Inside: a new node lands there; select-all is that level.
+        assert!(d.open_group(&gid));
+        let m = d.add_node("merge", [0.0, 100.0]);
+        assert_eq!(groups::level_of(&d.graph, &m), Some(gid.as_str()));
+        d.select_all();
+        assert_eq!(d.selection(), [b.clone(), m.clone()]);
+        // A paste lands inside too.
+        let clip = arclight::templates::excerpt(&d.graph, None, std::slice::from_ref(&m), &[]);
+        let added = d.import(&clip, &arclight::graph_merge::Merge { only: None, place: arclight::graph_merge::Place::At([0.0, 300.0]) });
+        assert_eq!(groups::level_of(&d.graph, &added.nodes[0]), Some(gid.as_str()));
+        d.rename(&m, "mix").unwrap();
+        assert!(d.graph.groups[0].nodes.contains(&"mix".to_string()));
+        assert!(d.rename("mix", &gid).is_err(), "a group's id is taken");
+        d.commit(false);
+        // Out, then ungroup: one step, its nodes selected.
+        d.close_to(0);
+        assert_eq!((d.level(), d.selection()), (None, vec![gid.clone()]));
+        let before = d.graph.clone();
+        assert!(d.ungroup(&gid));
+        d.commit(false);
+        assert!(d.graph.groups.is_empty() && d.selection().contains(&b));
+        d.undo();
+        assert_eq!(d.graph, before, "ungroup: one step");
+        // Undoing the group away while inside it backs out.
+        assert!(d.open_group(&gid));
+        while groups::is_group(&d.graph, &gid) {
+            d.undo();
+        }
+        assert!(d.levels.is_empty());
+        while !groups::is_group(&d.graph, &gid) {
+            d.redo();
+        }
+        d.levels.clear();
+        d.select_only(&gid);
+        assert!(d.delete_selection());
+        assert!(d.node(&b).is_none() && !groups::is_group(&d.graph, &gid));
+        assert_eq!(d.node(&gr).unwrap().inputs[0], "", "the wire out of it cut");
+    }
+
     /// Importing a project: its nodes come in renamed where they clash,
     /// selected, the project's settings kept; one undo takes it all back.
     #[test]
@@ -1067,7 +1236,7 @@ mod tests {
         assert_eq!(d.graph.nodes.len(), 3);
         // A backdrop: selected on its own, saved with the graph.
         d.select_nodes(&[b.clone(), c.clone()], false);
-        let bid = d.group_selection().unwrap();
+        let bid = d.backdrop_selection().unwrap();
         assert!(d.selection().is_empty() && d.selected_backdrop.as_ref() == Some(&bid));
         let again = Doc::new(Graph::from_str(&d.graph.to_json()).unwrap(), None);
         assert_eq!(again.graph.backdrops, d.graph.backdrops);

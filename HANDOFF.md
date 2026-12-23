@@ -8,6 +8,20 @@ Last updated 2026-12-23.
   0.16.3 + docs). Team up (Dev1 `arclight-91`, Dev2 `arclight-fe`).
   Q1–Q3 answered (real OCIO library, CG config, ⌥G Group; see the
   plan). Order step 1 in flight: Dev2 P1a–P1c, Dev1 P2a.
+- **0.17.1 (2026-12-23): Group nodes** (Dev1, P2a). Storage is flat:
+  every node stays in `Graph.nodes` with its own id and wires;
+  `groups::Group` lists its direct members (nodes, backdrops), its
+  parent, and its ports' order and stub positions. The engine never
+  reads groups (keys and pixels proven identical in `groups.rs`).
+  `groups::normalize` (from Doc::normalize, excerpts, merges) repairs
+  dead ids / ports / parents; renames can't be repaired after the fact,
+  so every rename site calls `groups::rename` (Doc::rename,
+  Session::rename; merge remaps ids). The open level is `Doc.levels`
+  (view state, not saved or undone); node_editor draws `doc.shown()`;
+  `gui/group_level.rs` maps wires crossing the level to ports / stubs.
+  Group keys live in `NodeEditor::hotkeys` (editor hovered, no text
+  focus, browser closed), so ⌥G over the viewer stays Move.
+
 - **0.17.0 (2026-12-23): OCIO built in, Project Settings ▸ Color**
   (Dev2, P1a). OCIO 2.6.0 + deps built static by
   `third_party/ocio/build_ocio.rs` (cmake-rs per dependency into one

@@ -156,6 +156,12 @@ static TOOLS: &[Tool] = &[
         }, "required": ["backdrop"]}),
     tool!("delete_backdrop", "Remove a backdrop; the nodes in it stay.",
         {"type": "object", "properties": {"backdrop": {"type": "string"}}, "required": ["backdrop"]}),
+    tool!("list_groups", "'groups': the group nodes (a set of nodes shown as one node in the node editor, opened as its own level; the render sees every node as usual): id, title, pos, parent (the group it sits in, null at the top), nodes and backdrops directly in it, inputs (name, source: the node outside feeding it, \"\" unplugged; targets: the inner ports it feeds, {node, port}) and outputs (name, node: the inner node offered outside).",
+        {"type": "object", "properties": {}}),
+    tool!("group_nodes", "Put 'nodes' (node, backdrop or group ids, all on one level) into a new group node in their place (one undo step), titled 'title' (default \"Group\"). Wires crossing the boundary become its inputs and outputs; nothing renders differently. Returns its id.",
+        {"type": "object", "properties": {"nodes": {"type": "array", "items": {"type": "string"}}, "title": {"type": "string"}}, "required": ["nodes"]}),
+    tool!("ungroup", "Take a group node apart (one undo step): its nodes, backdrops and groups go back to its level, where it was. Returns their ids.",
+        {"type": "object", "properties": {"group": {"type": "string"}}, "required": ["group"]}),
     tool!("connect", "Connect node 'from' to input 'port' (index or label like \"B\"/\"mask\", default 0) of node 'to'.",
         {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "port": {"type": ["integer", "string"]}}, "required": ["from", "to"]}),
     tool!("disconnect", "Disconnect input 'port' (index or label) of a node.",
@@ -382,6 +388,12 @@ fn run_tool(s: &mut Session, tool: &str, args: &Value, progress: &Progress) -> R
             s.delete_backdrop(str_arg(args, "backdrop")?)?;
             ok()
         }
+        "list_groups" => json!({"groups": s.groups()}),
+        "group_nodes" => {
+            let ids: Vec<String> = serde_json::from_value(args.get("nodes").cloned().unwrap_or(Value::Null)).context("'nodes' must be a list of ids")?;
+            json!({"group": s.group_nodes(&ids, opt_str(args, "title"))?})
+        }
+        "ungroup" => json!({"ids": s.ungroup(str_arg(args, "group")?)?}),
         "connect" => {
             let to = str_arg(args, "to")?;
             let port = s.port_index(to, args.get("port").unwrap_or(&json!(0)))?;
@@ -955,6 +967,37 @@ mod tests {
         assert_eq!(graph["project"].get("folder"), None);
         assert_eq!(graph["nodes"][0]["params"]["path"], moved.join("plates/bg.####.png").to_string_lossy().as_ref());
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    /// Group nodes through MCP: grouped, listed with their ports, renders
+    /// unchanged, ungrouped; each one undo step; refusals say why.
+    #[test]
+    fn groups_through_mcp() {
+        let mut s = Server::new(Session::default());
+        let ok = |r: Value| {
+            assert_eq!(r["isError"], false, "{r}");
+            r["structuredContent"].clone()
+        };
+        ok(call(&mut s, "create_node", json!({"op": "constant", "name": "plate", "params": {"width": 4, "height": 4}})));
+        ok(call(&mut s, "create_node", json!({"op": "blur", "name": "soft", "inputs": ["plate"]})));
+        ok(call(&mut s, "create_node", json!({"op": "grade", "name": "look", "inputs": ["soft"]})));
+        let before = ok(call(&mut s, "render_frame", json!({"node": "look"})));
+        let gid = ok(call(&mut s, "group_nodes", json!({"nodes": ["soft"], "title": "Soft"})))["group"].clone();
+        assert_eq!(gid, "group1");
+        let list = ok(call(&mut s, "list_groups", json!({})))["groups"].clone();
+        assert_eq!((&list[0]["title"], &list[0]["nodes"]), (&json!("Soft"), &json!(["soft"])));
+        assert_eq!(list[0]["inputs"][0]["source"], "plate");
+        assert_eq!(list[0]["inputs"][0]["targets"], json!([{"node": "soft", "port": 0}]));
+        assert_eq!(list[0]["outputs"][0]["node"], "soft");
+        assert_eq!(ok(call(&mut s, "render_frame", json!({"node": "look"}))), before);
+        ok(call(&mut s, "rename_node", json!({"node": "soft", "new_name": "softer"})));
+        assert_eq!(ok(call(&mut s, "list_groups", json!({})))["groups"][0]["nodes"], json!(["softer"]));
+        assert_eq!(call(&mut s, "group_nodes", json!({"nodes": []}))["isError"], true);
+        assert_eq!(call(&mut s, "ungroup", json!({"group": "nope"}))["isError"], true);
+        assert_eq!(ok(call(&mut s, "ungroup", json!({"group": "group1"})))["ids"], json!(["softer"]));
+        assert_eq!(ok(call(&mut s, "list_groups", json!({})))["groups"], json!([]));
+        ok(call(&mut s, "undo", json!({})));
+        assert_eq!(ok(call(&mut s, "list_groups", json!({})))["groups"].as_array().unwrap().len(), 1);
     }
 
     /// Backdrops through MCP: made around nodes, listed, changed and

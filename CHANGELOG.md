@@ -20,6 +20,21 @@ set in `Cargo.toml` (also `python/Cargo.toml` and
 menu, `arclight --version`, the MCP server info and Python's
 `arclt.__version__`.
 
+## 0.17.1 — 2026-12-23
+
+- **Group nodes.** Select nodes and press ⌥G (Edit ▸ Group) to replace
+  them with one group node: wires crossing the selection's edge become
+  its inputs and outputs, and renders are unchanged. Double-click a
+  group (or press Enter) to open it as its own level, with Input and
+  Output stubs and a breadcrumb; Shift+Enter goes back out; ⌥⇧G
+  ungroups, putting the nodes back where they were. Groups nest, survive
+  copy / paste, import and templates, and are saved in the project as a
+  `groups` list; old projects open and save as before.
+- MCP: `list_groups`, `group_nodes`, `ungroup`. Python:
+  `arclt.groups()`, `group_nodes()`, `ungroup()`.
+- The backdrop commands are renamed **Backdrop around selection** (⌘G)
+  and **Remove backdrop** (⇧⌘G).
+
 ## 0.17.0 — 2026-12-23
 
 Phase 17 (production readiness, `docs/production-plan.md`) starts on

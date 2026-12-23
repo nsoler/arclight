@@ -478,7 +478,7 @@ impl Session {
         if new == old {
             return Ok(());
         }
-        if self.node(new).is_some() {
+        if self.node(new).is_some() || crate::groups::is_group(&self.graph, new) {
             bail!("'{new}' is already used");
         }
         self.checkpoint();
@@ -494,6 +494,7 @@ impl Session {
             crate::graph_merge::rename_refs(&n.op, &mut n.params, old, new);
         }
         self.graph.rename_in_bends(old, new);
+        crate::groups::rename(&mut self.graph, old, new);
         Ok(())
     }
 
@@ -697,6 +698,40 @@ impl Session {
     }
 
     /// Remove a backdrop; the nodes in it stay (the node editor's Ungroup).
+    /// Every group node: id, title, pos, parent, the nodes and backdrops
+    /// directly in it, its inputs (name, source, the inner ports fed) and
+    /// outputs (name, the inner node offered).
+    pub fn groups(&self) -> Value {
+        let mut g = self.graph.clone();
+        crate::groups::normalize(&mut g);
+        Value::Array(g.groups.iter().map(|x| {
+            let inputs: Vec<Value> = x.inputs.iter().enumerate().map(|(k, i)| json!({"name": i.name, "source": crate::groups::source(&g, &x.id, k), "targets": i.targets})).collect();
+            let outputs: Vec<Value> = x.outputs.iter().map(|o| json!({"name": o.name, "node": o.node})).collect();
+            json!({"id": x.id, "title": x.title, "pos": x.pos, "parent": x.parent, "nodes": x.nodes, "backdrops": x.backdrops, "inputs": inputs, "outputs": outputs})
+        }).collect())
+    }
+
+    /// Put nodes, backdrops and groups (all on one level) into a new group
+    /// node in their place (one undo step); its id. Nothing in the render
+    /// changes.
+    pub fn group_nodes(&mut self, ids: &[String], title: Option<&str>) -> Result<String> {
+        let mut g = self.graph.clone();
+        let id = crate::groups::group(&mut g, ids, title.unwrap_or("Group")).map_err(|e| anyhow!(e))?;
+        self.checkpoint();
+        self.graph = g;
+        Ok(id)
+    }
+
+    /// Take group `id` apart (one undo step): what it held goes back to its
+    /// level, where the group was. The ids it held.
+    pub fn ungroup(&mut self, id: &str) -> Result<Vec<String>> {
+        let mut g = self.graph.clone();
+        let freed = crate::groups::ungroup(&mut g, id).map_err(|e| anyhow!(e))?;
+        self.checkpoint();
+        self.graph = g;
+        Ok(freed)
+    }
+
     pub fn delete_backdrop(&mut self, id: &str) -> Result<()> {
         let i = self.backdrop_index(id)?;
         self.checkpoint();
@@ -1574,6 +1609,20 @@ mod tests {
         assert_eq!((p(&set, "attr1_expr"), p(&set, "group")), (json!("dist(@P, marker.translate)"), json!("marker")));
         assert_eq!((p(&del, "expression"), p(&del, "group")), (json!("@P.y < marker.translate.y"), json!("loc*")));
         assert_eq!((p(&path, "path_of"), p(&out, "audio")), (json!("marker"), json!("marker")));
+    }
+
+    /// A renamed node stays in its group (and its group's ports); a group's
+    /// id can't be taken.
+    #[test]
+    fn renames_follow_group_membership() {
+        let mut s = Session::default();
+        let c = s.create_node("constant", None, &Map::new(), &[]).unwrap();
+        let b = s.create_node("blur", None, &Map::new(), std::slice::from_ref(&c)).unwrap();
+        let gid = crate::groups::group(&mut s.graph, std::slice::from_ref(&b), "").unwrap();
+        s.rename(&b, "soft").unwrap();
+        let g = &s.graph.groups[0];
+        assert_eq!((g.nodes.clone(), g.inputs[0].targets[0].node.clone(), g.outputs[0].node.clone()), (vec!["soft".to_string()], "soft".to_string(), "soft".to_string()));
+        assert!(s.rename(&c, &gid).is_err());
     }
 
     #[test]
