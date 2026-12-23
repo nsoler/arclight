@@ -4,10 +4,9 @@ Last updated 2026-12-23.
 
 ## Status
 
-- **Paused after v0.17.1 (2026-12-23), released (Linux tarball, Windows
-  zip, `arclt` wheel + sdist, Latest); the macOS DMG is the user's to
-  build at the tag (MacBook Pro has CMake now) — first macOS OCIO build,
-  then update the notes' Assets line.** Phase 17 on `wip-ns-prod`
+- **Paused after v0.17.1 (2026-12-23), released with Linux tarball, Windows
+  zip, `arclt` wheel + sdist and the user's macOS DMG (Latest; the first
+  macOS OCIO build, on the MacBook Pro with CMake).** Phase 17 on `wip-ns-prod`
   (production readiness, `docs/production-plan.md`; Q1–Q3 answered: real
   OCIO library, CG config default, ⌥G Group; Q4 farm open until P4c).
   Dev1 (`arclight-91`) and Dev2 (`arclight-fe`) idle, nothing in flight.
