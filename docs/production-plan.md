@@ -225,6 +225,54 @@ display transform, A/B wipe, annotations), pipeline hooks (on-open /
 on-save callbacks, per-show configuration), signed and notarized builds
 and testing on real Windows machines.
 
+## Gap review (2026-12-23)
+
+A feature-by-feature pass of a mainstream commercial compositor's public
+user guide against the code (op names in `src/`, README, ROADMAP).
+Capabilities only: build them from standard, public algorithms under
+Arclight's own descriptive names. Not checked: how good the existing
+tools are next to theirs, and features that may exist under names not
+searched for (particle forces, transform filters). Ranked:
+
+1. **Pipeline blockers:** P1–P5 above (no OCIO in the code, groups are
+   backdrops only, no proxy / region / disk cache, no multi-part EXR or
+   chunked farm renders). Also referenced sub-graphs another artist can
+   publish and update, and precomps.
+2. **Core 2D tools missing** (cheap, used on every shot):
+   - Time: retime, frame hold, time offset, frame blend; optical-flow
+     retime and vector motion blur (no node retimes yet, `audio.rs`).
+   - Filters: sharpen, erode / dilate as a filter node, defocus and
+     depth-based DOF, edge detect, bilateral, denoise, grain (add and
+     match), inpaint.
+   - Color: hue curves / hue correct, shadows-midtones-highlights
+     correction, log / lin and other colour-space conversions,
+     per-pixel math, grade matching between clips.
+   - Warps: STMap, vector distortion, spline and grid warps, morph;
+     motion blur on Transform.
+   - Generators: Text (also for burn-ins), noise and ramp images (noise
+     exists only as a geometry attribute).
+   - Paint with Clone / Reveal (ROADMAP "Later", on hold).
+3. **Viewer and review:** scopes (histogram, waveform, vectorscope), a
+   pixel analyzer, A/B wipe and compare, a flipbook, annotations, a
+   viewer LUT choice.
+4. **3D:** USD, FBX, Alembic cameras; richer materials (PBR /
+   MaterialX), ray-traced reflections, a lat-long (spherical)
+   transform; depth maps, dense point clouds and meshes from footage,
+   modelling on the plate; more particle nodes (spawn, turbulence,
+   bounce, curves, caching).
+5. **Advanced:** deep compositing; stereo / multi-view; a planar
+   tracker; lens distortion estimated from a grid; per-shot variables
+   switching values in one graph; ML (train on example frames, run
+   ONNX / PyTorch models); a node running a user-written GPU (WGSL)
+   shader; per-node render timing / profiling; Metadata nodes.
+6. **Left out:** timeline / editorial (conform, versions, export), apart
+   from the ROADMAP's OTIO / EDL item.
+
+Suggested order: approve this plan (tier 1), then one short phase of
+time tools, scopes with A/B wipe, Text, Defocus, STMap / vector motion
+blur; then the GPU shader node; deep, stereo and USD are larger
+projects of their own.
+
 ## Questions for the user
 
 - **Q1.** OCIO: link the real OpenColorIO library (C++, exact, every

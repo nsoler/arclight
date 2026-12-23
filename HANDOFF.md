@@ -1,9 +1,22 @@
 # Arclight — handoff notes
 
-Last updated 2026-11-22.
+Last updated 2026-12-23.
 
 ## Status
 
+- **Next steps (2026-12-23, the user's order):**
+  1. Bring the herdr team up on this machine first: one Supervisor plus
+     Dev1 and Dev2 sharing this checkout (roles and rules in `CLAUDE.md`,
+     "Team workflow (herdr)" below); confirm each session knows its role
+     and that `ListAgents` / `SendMessage` reach both Devs.
+  2. The user answers Q1–Q5 in `docs/production-plan.md` and approves
+     it; then branch `wip-ns-prod` and start P1a ‖ P2a per its "Order".
+  3. After the pipeline milestones, the comp tools from the plan's "Gap
+     review (2026-12-23)": time tools, scopes + A/B wipe, Text, Defocus,
+     STMap / vector motion blur; then a user GPU shader node; deep,
+     stereo and USD later.
+  4. Still open from 0.16.1–0.16.3: the user's hand checks (TODO "To
+     check by hand").
 - **Paused after v0.16.3 (2026-11-22), released with Linux tarball,
   Windows zip, `arclt` wheel + sdist and the user's macOS DMG (Latest).**
   Dev1 / Dev2 idle, nothing in flight, tree clean (only the user's
