@@ -275,6 +275,11 @@ projects of their own.
 
 ## Questions for the user
 
+**Answered 2026-12-23:** Q1 the real OpenColorIO library (C shim in
+`src/ocio/`); Q2 the CG config by default; Q3 ⌥G for Group (⌘G stays the
+backdrop). Q4 (farm) open until P4c. Q5 superseded: phase 16 (polish)
+shipped; work starts on `wip-ns-prod` with Order step 1.
+
 - **Q1.** OCIO: link the real OpenColorIO library (C++, exact, every
   config works; a native dependency to build on Linux, macOS and
   Windows) or a Rust implementation of what the ACES config needs (no

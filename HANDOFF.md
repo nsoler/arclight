@@ -4,6 +4,10 @@ Last updated 2026-12-23.
 
 ## Status
 
+- **2026-12-23: production work started on `wip-ns-prod`** (from
+  0.16.3 + docs). Team up (Dev1 `arclight-91`, Dev2 `arclight-fe`).
+  Q1–Q3 answered (real OCIO library, CG config, ⌥G Group; see the
+  plan). Order step 1 in flight: Dev2 P1a–P1c, Dev1 P2a.
 - **Next steps (2026-12-23, the user's order):**
   1. Bring the herdr team up on this machine first: one Supervisor plus
      Dev1 and Dev2 sharing this checkout (roles and rules in `CLAUDE.md`,
