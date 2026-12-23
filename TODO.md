@@ -9,6 +9,17 @@ them when they ship. `ROADMAP.md` is the public summary.
 
 On Linux and on the Macs (the DMG), from the release builds.
 
+**Phase 17 (0.17.0)**
+- [ ] Project Settings ▸ Color: the menu lists Legacy, the built-in
+      configs (ACES CG among them), $OCIO (greyed out unless set) and
+      Config file…; ACES CG fills Working ACEScg, Display "sRGB -
+      Display", View "ACES 2.0 - SDR 100 nits (Rec.709)"; changing
+      Display resets View; apply, save, reopen → kept, file has
+      `"color": {"config": "ocio://cg-config-v5.0.0_…"}`; back to Legacy
+      → the key is gone; an old project opens as Legacy and saves
+      unchanged; macOS: build-dmg.sh (with `brew install cmake`) builds
+      the universal DMG and the app opens
+
 **Phase 16 (0.16.3)**
 - [ ] Pond-Martian-Comp, viewer1 on the render: select transform2 → its
       gizmo sits on the martian on card2, in perspective; drag it there

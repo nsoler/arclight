@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 use arclight::graph::Project;
 use arclight::image::{Image, Size};
 use arclight::media;
+use arclight::ocio::{self, ColorSettings};
 use eframe::egui;
 use serde_json::Value;
 use std::path::Path;
@@ -129,6 +130,8 @@ pub struct ProjectSettings {
     media: Option<(Option<std::path::PathBuf>, Option<String>)>,
     /// Collect media… was clicked (see [`take_collect`](Self::take_collect)).
     collect: bool,
+    /// The file dialog Color's "Config file…" opened, if any.
+    browse_config: Option<dialogs::Pending<()>>,
 }
 
 impl ProjectSettings {
@@ -198,6 +201,80 @@ impl ProjectSettings {
             }
             Err(e) => (false, format!("Can't match {id}: {e:#}")),
         });
+    }
+
+    /// The Color row: legacy or OpenColorIO, and then the config, its
+    /// working space and the viewer's default display and view. A new
+    /// config comes with its own defaults (see `ColorSettings::defaults_for`).
+    fn color_ui(&mut self, ui: &mut egui::Ui, d: &mut Project) {
+        if !ocio::AVAILABLE {
+            ui.weak("Legacy: this build has no OpenColorIO");
+            return;
+        }
+        let pick = |d: &mut Project, config: &str, message: &mut Option<(bool, String)>| match ColorSettings::defaults_for(config) {
+            Ok(c) => d.color = Some(c),
+            Err(e) => *message = Some((false, format!("Can't use that config: {e:#}"))),
+        };
+        // A config file chosen with "Config file…".
+        if let Some(answer) = self.browse_config.as_ref().and_then(|b| b.poll()) {
+            self.browse_config = None;
+            if let Some(file) = answer {
+                pick(d, &file.to_string_lossy(), &mut self.message);
+            }
+        } else if self.browse_config.is_some() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let builtins = ocio::Config::builtins();
+        let name = |config: &str| builtins.iter().find(|b| b.0 == config).map_or_else(|| config.to_string(), |b| b.1.clone());
+        let selected = d.color.as_ref().map_or_else(|| "Legacy (sRGB / linear)".to_string(), |c| name(&c.config));
+        let legacy_tip = "As before color management: 8- and 16-bit files sRGB ↔ linear, EXR as linear, an sRGB viewer";
+        egui::ComboBox::from_id_salt("color_config").selected_text(selected).width(300.0).show_ui(ui, |ui| {
+            if ui.selectable_label(d.color.is_none(), "Legacy (sRGB / linear)").on_hover_text(legacy_tip).clicked() {
+                d.color = None;
+            }
+            for (config, ui_name) in &builtins {
+                let on = d.color.as_ref().is_some_and(|c| &c.config == config);
+                if ui.selectable_label(on, ui_name).on_hover_text(config).clicked() && !on {
+                    pick(d, config, &mut self.message);
+                }
+            }
+            let env = std::env::var("OCIO").ok().filter(|v| !v.is_empty());
+            let on = d.color.as_ref().is_some_and(|c| c.config == ocio::ENV);
+            let item = ui.add_enabled(env.is_some(), egui::Button::selectable(on, "$OCIO"));
+            let item = item.on_hover_text(format!("The config the OCIO environment variable names, wherever the project opens: {}", env.as_deref().unwrap_or(""))).on_disabled_hover_text("OCIO isn't set");
+            if item.clicked() && !on {
+                pick(d, ocio::ENV, &mut self.message);
+            }
+            if ui.add_enabled(!dialogs::busy(), egui::Button::new("Config file…")).clicked() {
+                self.browse_config = dialogs::pick((), dialogs::filter(dialogs::new(), "OCIO config", &["ocio"]));
+            }
+        });
+        let Some(c) = &mut d.color else { return };
+        let cfg = match c.open() {
+            Ok(cfg) => cfg,
+            Err(e) => {
+                ui.colored_label(egui::Color32::from_rgb(235, 100, 90), format!("{e:#}"));
+                return;
+            }
+        };
+        let combo = |ui: &mut egui::Ui, id: &str, label: &str, value: &mut String, items: Vec<String>| {
+            ui.horizontal(|ui| {
+                ui.label(label);
+                egui::ComboBox::from_id_salt(id).selected_text(value.as_str()).width(240.0).show_ui(ui, |ui| {
+                    for item in items {
+                        ui.selectable_value(value, item.clone(), item);
+                    }
+                });
+            });
+        };
+        combo(ui, "color_working", "Working space", &mut c.working, cfg.color_spaces());
+        let display = c.display.clone();
+        combo(ui, "color_display", "Display", &mut c.display, cfg.displays());
+        if c.display != display {
+            c.view = cfg.default_view(&c.display);
+        }
+        combo(ui, "color_view", "View", &mut c.view, cfg.views(&c.display));
+        ui.weak("Not applied yet: Read, Write and the viewer use these in a coming version.");
     }
 
     /// The window, when open.
@@ -301,6 +378,9 @@ impl ProjectSettings {
                         });
                     }
                 });
+                ui.end_row();
+                ui.label("Color").on_hover_text("Color management: legacy (as before it) or an OpenColorIO config");
+                ui.vertical(|ui| self.color_ui(ui, &mut d));
                 ui.end_row();
             });
             ui.add_space(6.0);

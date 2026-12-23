@@ -9,7 +9,8 @@
 #
 # Run on a Mac (Apple's SDK and tools only run there), from anywhere:
 #   packaging/macos/build-dmg.sh
-# Needs: Rust (rustup), Xcode command line tools, and rsvg-convert
+# Needs: Rust (rustup), Xcode command line tools, CMake (`brew install
+# cmake`, to build OpenColorIO), and rsvg-convert
 # (`brew install librsvg`) to draw the icon. ffmpeg isn't bundled: users
 # install it with `brew install ffmpeg`, and ArclightVFX finds it there.
 #
@@ -26,6 +27,7 @@ app="$dist/ArclightVFX.app"
 
 [[ "$(uname -s)" == Darwin ]] || { echo "build-dmg.sh runs on macOS (it needs Apple's SDK, iconutil and hdiutil)." >&2; exit 1; }
 command -v rsvg-convert >/dev/null || { echo "rsvg-convert not found: brew install librsvg" >&2; exit 1; }
+command -v cmake >/dev/null || { echo "cmake not found (OpenColorIO is built with it): brew install cmake" >&2; exit 1; }
 
 # Big Sur (11) is the first macOS on Apple Silicon; Intel builds use the
 # same floor so both halves of the universal app agree.
@@ -51,6 +53,8 @@ for bin in arclight-gui arclight; do
   chmod 755 "$app/Contents/MacOS/$bin"
 done
 install -m644 "$repo/examples/media/testsrc.mp4" "$app/Contents/Resources/examples/media/"
+# OpenColorIO and its dependencies' licences (third_party/ocio).
+cp -r "$repo/third_party/ocio/licenses" "$app/Contents/Resources/third-party-licenses"
 # Help ▸ Examples (the list is EXAMPLES in src/gui/main.rs).
 install -m644 "$repo/examples/geo-scatter.json" "$repo/examples/particledirectionalforce.json" "$repo/examples/projection-basic.json" "$repo/examples/multi-projection.json" "$repo/examples/projection-bake.json" "$repo/examples/cameras-three-views.json" "$repo/examples/plasma-beam.json" "$repo/examples/Geo-Info-Picking.json" "$app/Contents/Resources/examples/"
 

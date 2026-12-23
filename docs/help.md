@@ -376,6 +376,19 @@ the file). **Apply** or **OK** changes the project (one undo step);
 **Cancel** leaves it as it was. The transport bar's In, Out, FPS and Format
 fields change the same settings directly.
 
+**Color** chooses the project's color management. **Legacy (sRGB / linear)**
+is how every project before it works, and where projects start: 8- and
+16-bit files are converted sRGB ↔ linear, EXR is taken as linear, and the
+viewer shows sRGB. Or pick an OpenColorIO config: a built-in one (the ACES
+CG config, ACEScg as working space), **$OCIO** (the config the `OCIO`
+environment variable names, on whatever machine opens the project), or
+**Config file…**. A config comes with its own defaults: its scene-linear
+working space and its default display and view, each changeable below
+it. A built-in config is saved under its exact version, so a later
+ArclightVFX with a newer OpenColorIO renders the project the same. For now
+these settings are stored only: Read, Write and the viewer start using
+them in a coming version.
+
 **Read** and **Media In** both read images and video (`.mp4`, `.mov`, …,
 in upper or lower case): Read plays a video from frame 1, Media In over the
 frame range it sets.

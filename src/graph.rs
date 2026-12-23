@@ -69,6 +69,11 @@ pub struct Project {
     /// written to by default (None: the folder its file is in, if saved).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<std::path::PathBuf>,
+    /// Color management (OpenColorIO). None, as in every project before
+    /// it: legacy, sRGB ↔ linear at 8- and 16-bit files and an sRGB viewer;
+    /// and no key in the file, so it saves as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<crate::ocio::ColorSettings>,
 }
 
 impl Project {
@@ -122,7 +127,7 @@ fn default_format() -> Size {
 
 impl Default for Project {
     fn default() -> Self {
-        Project { first_frame: 1, last_frame: 100, fps: 24.0, format: ops::DEFAULT_FORMAT, folder: None }
+        Project { first_frame: 1, last_frame: 100, fps: 24.0, format: ops::DEFAULT_FORMAT, folder: None, color: None }
     }
 }
 

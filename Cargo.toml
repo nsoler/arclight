@@ -1,6 +1,6 @@
 [package]
 name = "arclight"
-version = "0.16.3"
+version = "0.17.0"
 edition = "2021"
 description = "ArclightVFX Compositor — an original node-graph image compositor"
 license = "MIT OR Apache-2.0"
@@ -22,11 +22,14 @@ path = "src/gui/main.rs"
 required-features = ["gui"]
 
 [features]
-default = ["gui", "gpu"]
+default = ["gui", "gpu", "ocio"]
 gui = ["dep:eframe", "dep:rfd", "dep:egui_commonmark", "dep:cpal"]
 # GPU acceleration (wgpu compute and rendering; see docs/gpu-plan.md).
 # Without it the `gpu` module is a stub that always says "use the CPU".
 gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+# Color management through OpenColorIO, built static from third_party/ocio
+# (needs CMake). Without it projects are legacy only (src/ocio/stub.rs).
+ocio = ["dep:cc", "dep:cmake"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -50,6 +53,10 @@ cpal = { version = "0.18", optional = true }
 wgpu = { version = "30", optional = true }
 pollster = { version = "1", optional = true }
 bytemuck = { version = "1", optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+cmake = { version = "0.1", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -7,9 +7,11 @@
 #   share/arclight/examples/*.json             Help ▸ Examples
 #   share/arclight/icons/                      the icons
 #   README-WINDOWS.txt
+#   third-party-licenses/                      OpenColorIO's and its dependencies'
 #
 # Run from anywhere: packaging/windows/build-zip.sh
-# Needs the Rust target (rustup target add x86_64-pc-windows-gnu), zip, and
+# Needs the Rust target (rustup target add x86_64-pc-windows-gnu), zip, CMake
+# (OpenColorIO is built with it, through the same zig wrappers), and
 # zig: on PATH, or ZIG=/path/to/zig (pip's `ziglang` package has one). zig
 # links in place of MinGW: the wrappers made here drop the MinGW-only flags,
 # link LLVM's libunwind for libgcc_eh, and stand in for MinGW's dlltool.
@@ -36,11 +38,19 @@ for a in "\$@"; do
   case "\$a" in
     -lgcc_eh) args+=(-lunwind) ;;
     -lmsvcrt|-lgcc|-lgcc_s|-l:libpthread.a|-nodefaultlibs|-Wl,-Bdynamic|-Wl,-Bstatic|-Wl,-O1) ;;
-    -Wl,--disable-auto-image-base|*rsbegin.o|*rsend.o) ;;
+    -Wl,--disable-auto-image-base|*rsbegin.o|*rsend.o|--target=*) ;;
     *) args+=("\$a") ;;
   esac
 done
-exec "$zig" cc -target x86_64-windows-gnu "\${args[@]}"
+exec "$zig" c++ -target x86_64-windows-gnu "\${args[@]}"
+EOF
+# C++ (OpenColorIO, its shim): zig's own target flag, not cc-rs's
+# --target=x86_64-pc-windows-gnu, which zig doesn't know.
+cat > "$tools/cxx" <<EOF
+#!/usr/bin/env bash
+args=()
+for a in "\$@"; do case "\$a" in --target=*) ;; *) args+=("\$a") ;; esac; done
+exec "$zig" c++ -target x86_64-windows-gnu "\${args[@]}"
 EOF
 cat > "$tools/ar" <<EOF
 #!/usr/bin/env bash
@@ -60,12 +70,14 @@ for a in "\$@"; do
 done
 exec "$zig" dlltool "\${args[@]}"
 EOF
-chmod +x "$tools/cc" "$tools/ar" "$tools/path/"*
+chmod +x "$tools/cc" "$tools/cxx" "$tools/ar" "$tools/path/"*
 
 echo "Building ArclightVFX $version for Windows x64..."
 PATH="$tools/path:$PATH" \
 CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$tools/cc" \
 CC_x86_64_pc_windows_gnu="$tools/cc" \
+CXX_x86_64_pc_windows_gnu="$tools/cxx" \
+CXXSTDLIB_x86_64_pc_windows_gnu= \
 AR_x86_64_pc_windows_gnu="$tools/ar" \
   cargo build --release --manifest-path "$repo/Cargo.toml" --target "$target" --bin arclight-gui --bin arclight
 out="${CARGO_TARGET_DIR:-$repo/target}/$target/release"
@@ -77,6 +89,8 @@ install -m644 "$repo/examples/media/testsrc.mp4" "$stage/share/arclight/examples
 install -m644 "$repo/examples/geo-scatter.json" "$repo/examples/particledirectionalforce.json" "$repo/examples/projection-basic.json" "$repo/examples/multi-projection.json" "$repo/examples/projection-bake.json" "$repo/examples/cameras-three-views.json" "$repo/examples/plasma-beam.json" "$repo/examples/Geo-Info-Picking.json" "$stage/share/arclight/examples/"
 install -m644 "$repo/assets/arclight.svg" "$repo/assets/arclight-icon.svg" "$repo/assets/arclight.png" "$stage/share/arclight/icons/"
 install -m644 "$repo/CHANGELOG.md" "$stage/"
+# OpenColorIO and its dependencies' licences (third_party/ocio).
+cp -r "$repo/third_party/ocio/licenses" "$stage/third-party-licenses"
 sed "s/@VERSION@/$version/; s/\$/\r/" > "$stage/README-WINDOWS.txt" <<'EOF'
 ArclightVFX Compositor @VERSION@ (beta) for Windows x64
 =======================================================

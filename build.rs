@@ -4,7 +4,14 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+// OpenColorIO and the C shim over it (the `ocio` feature).
+#[cfg(feature = "ocio")]
+#[path = "third_party/ocio/build_ocio.rs"]
+mod build_ocio;
+
 fn main() {
+    #[cfg(feature = "ocio")]
+    build_ocio::build();
     // Restamp on a new commit or branch switch, not on every build (an
     // always-rerunning script would rebuild the library each time).
     println!("cargo:rerun-if-changed=build.rs");

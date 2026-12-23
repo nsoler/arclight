@@ -8,6 +8,24 @@ Last updated 2026-12-23.
   0.16.3 + docs). Team up (Dev1 `arclight-91`, Dev2 `arclight-fe`).
   Q1–Q3 answered (real OCIO library, CG config, ⌥G Group; see the
   plan). Order step 1 in flight: Dev2 P1a–P1c, Dev1 P2a.
+- **0.17.0 (2026-12-23): OCIO built in, Project Settings ▸ Color**
+  (Dev2, P1a). OCIO 2.6.0 + deps built static by
+  `third_party/ocio/build_ocio.rs` (cmake-rs per dependency into one
+  OUT_DIR prefix, `OCIO_INSTALL_EXT_PACKAGES=NONE`; ~60 s once per
+  target dir; CMake required), C shim `src/ocio/shim.cpp`, `src/ocio`
+  (`ColorSettings`, `Config::open` cached by path, `pin`; `stub.rs`
+  without the `ocio` feature, which is on by default and in arclt).
+  `Project.color: Option<ColorSettings>`: None = legacy, no key in the
+  file. Built-in configs stored pinned (`cg-config-v5.0.0_aces-v2.1_ocio-v2.6`),
+  `$OCIO` stored as `"$OCIO"`. Windows: zig wrappers drop cc-rs's
+  `--target=` and link with `zig c++`; gdi32. arclt wheel still
+  manylinux2014 / GLIBC_2.17, libc++ static; licences via the
+  `python/third-party-licenses` symlink (PEP 639 refuses `..`).
+  Tarball sha256s in `third_party/ocio/PATCHES.md`. Nothing converts
+  yet: P1b adds input / output spaces through `apply_color` next to
+  `apply_format`; legacy keys pinned by
+  `tests/ocio.rs::legacy_cache_keys_are_unchanged`.
+
 - **Next steps (2026-12-23, the user's order):**
   1. Bring the herdr team up on this machine first: one Supervisor plus
      Dev1 and Dev2 sharing this checkout (roles and rules in `CLAUDE.md`,

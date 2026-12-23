@@ -49,6 +49,12 @@ on Arch, `libasound2-dev` on Debian / Ubuntu); at run time it uses
 `libasound.so.2`, present on any desktop with PipeWire or PulseAudio.
 Image sequences and stills need nothing extra.
 
+Building needs **CMake** (3.14 or later) for color management: the `ocio`
+feature (on by default) builds OpenColorIO 2.6 and its dependencies,
+static, from the release tarballs in `third_party/ocio/` (about a minute,
+once per target directory). `--no-default-features` (or features without
+`ocio`) builds without it: projects are then legacy color only.
+
 ### App launcher (Linux)
 
 ```sh
@@ -812,3 +818,13 @@ how to help.
 ## License
 
 MIT OR Apache-2.0.
+
+### Third-party code
+
+Color management links [OpenColorIO](https://opencolorio.org) 2.6.0
+(BSD-3-Clause) and its dependencies expat (MIT), yaml-cpp (MIT),
+pystring (BSD-3-Clause), Imath (BSD-3-Clause), minizip-ng (zlib) and zlib
+(zlib), built from the unmodified upstream release tarballs in
+`third_party/ocio/` (sources, checksums and build-time changes in
+`third_party/ocio/PATCHES.md`). Their licences are in
+`third_party/ocio/licenses/` and ship with every package.

@@ -46,6 +46,7 @@ pub mod media;
 pub mod mesh;
 pub mod mcp;
 pub mod nodal;
+pub mod ocio;
 pub mod ogawa;
 pub mod ops;
 pub mod particle_nodes;

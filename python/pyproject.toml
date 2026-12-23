@@ -7,6 +7,8 @@ name = "arclt"
 description = "Scripting API for ArclightVFX Compositor"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
+# OpenColorIO's and its dependencies' (a link to third_party/ocio/licenses).
+license-files = ["third-party-licenses/*"]
 requires-python = ">=3.10"
 # The version comes from python/Cargo.toml.
 dynamic = ["version"]

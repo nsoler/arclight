@@ -319,11 +319,13 @@ dependencies = [
 
 [[package]]
 name = "arclight"
-version = "0.16.3"
+version = "0.17.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "cc",
  "clap",
+ "cmake",
  "cpal",
  "eframe",
  "egui_commonmark",
@@ -347,14 +349,14 @@ dependencies = [
 
 [[package]]
 name = "arclight-plugin-example"
-version = "0.16.3"
+version = "0.17.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "arclt"
-version = "0.16.3"
+version = "0.17.0"
 dependencies = [
  "arclight",
  "pyo3",
@@ -890,6 +892,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a"
 dependencies = [
  "error-code",
+]
+
+[[package]]
+name = "cmake"
+version = "0.1.58"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

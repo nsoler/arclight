@@ -2,7 +2,8 @@
 
 ArclightVFX Compositor (Arclight until 0.11.2) is **beta** software since
 0.11.3 (alpha before): versions are `0.<phase>.<increment>`. The
-middle number is the development phase the project is in (16 now: polish, on branch `wip-ns-polish`;
+middle number is the development phase the project is in (17 now: production readiness, on branch `wip-ns-prod`;
+phase 16, polish, ran 0.16.0–0.16.3 on `wip-ns-polish`;
 phase 15, gap fixes, ran 0.15.0–0.15.8 on `wip-ns-gapfixes`;
 phase 14, workspace and UI, ran 0.14.0–0.14.37 on `wip-ns-ui`;
 phase 13, procedural geometry (`docs/geo-plan.md`), ran 0.13.0–0.13.41
@@ -18,6 +19,22 @@ set in `Cargo.toml` (also `python/Cargo.toml` and
 `plugins/example/Cargo.toml`, kept in step) and shows in the GUI's Help
 menu, `arclight --version`, the MCP server info and Python's
 `arclt.__version__`.
+
+## 0.17.0 — 2026-12-23
+
+Phase 17 (production readiness, `docs/production-plan.md`) starts on
+`wip-ns-prod`.
+
+- **Color management, part 1: OpenColorIO built in.** ArclightVFX now
+  builds OpenColorIO 2.6 in, static, from upstream tarballs in
+  `third_party/ocio/` (building needs CMake). **Project Settings ▸
+  Color** picks Legacy (the default, how every project before it
+  worked), the built-in ACES CG config (saved as its exact version,
+  `cg-config-v5.0.0_aces-v2.1_ocio-v2.6`), `$OCIO`, or a config file,
+  with its working space and default display and view. The settings are
+  only stored for now: Read, Write and the viewer use them in the next
+  versions. Legacy projects save and render exactly as before.
+  Third-party licences ship in every package.
 
 ## 0.16.3 — 2026-11-22
 
