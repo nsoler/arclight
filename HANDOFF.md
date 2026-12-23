@@ -4,10 +4,25 @@ Last updated 2026-12-23.
 
 ## Status
 
-- **2026-12-23: production work started on `wip-ns-prod`** (from
-  0.16.3 + docs). Team up (Dev1 `arclight-91`, Dev2 `arclight-fe`).
-  Q1–Q3 answered (real OCIO library, CG config, ⌥G Group; see the
-  plan). Order step 1 in flight: Dev2 P1a–P1c, Dev1 P2a.
+- **Paused after v0.17.1 (2026-12-23), released (Linux tarball, Windows
+  zip, `arclt` wheel + sdist, Latest); the macOS DMG is the user's to
+  build at the tag (MacBook Pro has CMake now) — first macOS OCIO build,
+  then update the notes' Assets line.** Phase 17 on `wip-ns-prod`
+  (production readiness, `docs/production-plan.md`; Q1–Q3 answered: real
+  OCIO library, CG config default, ⌥G Group; Q4 farm open until P4c).
+  Dev1 (`arclight-91`) and Dev2 (`arclight-fe`) idle, nothing in flight.
+  Next: Order step 1 continues: Dev2 P1b (input / output spaces) then
+  P1c (viewer); Dev1 is free (P2b exposed controls is step 2, or the
+  group known gaps in TODO). New projects switch to ACES CG once P1c
+  lands (the user's call). Then the user's hand checks (TODO).
+- **Session lessons (2026-12-23):**
+  - Tag after `git branch -f main <sha>`: pushing `HEAD:main` leaves the
+    local `main` stale, and `git tag … main` then tags the old commit.
+  - Bump `Cargo.lock` only under our three package names: a plain
+    `sed 's/^version = "0.17.0"/…/'` also hit `glow`.
+  - Save a Dev's version of a shared file (`git hash-object -w`) before
+    granting it to the other; split with `patch` onto HEAD at commit.
+
 - **0.17.1 (2026-12-23): Group nodes** (Dev1, P2a). Storage is flat:
   every node stays in `Graph.nodes` with its own id and wires;
   `groups::Group` lists its direct members (nodes, backdrops), its
